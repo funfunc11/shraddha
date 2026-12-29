@@ -1,0 +1,31 @@
+{
+  "name": "image-listing-gallery",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "A lossless, paginated React image gallery ready for GitHub Pages.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit && vite build",
+    "preview": "vite preview",
+    "verify": "node scripts/verify-build.mjs",
+    "host": "node scripts/deploy.mjs",
+    "host:local": "node scripts/deploy.mjs --local",
+    "deploy": "node scripts/deploy.mjs --deploy",
+    "push": "node scripts/deploy.mjs --push"
+  },
+  "dependencies": {
+    "lucide-react": "^0.460.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "gh-pages": "^6.3.0",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11"
+  }
+}
