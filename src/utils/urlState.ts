@@ -19,6 +19,7 @@ export interface GalleryUrlState {
   query: string;
   sort: SortOption;
   folder: string;
+  format: string;
 }
 
 export function readUrlState(): GalleryUrlState {
@@ -37,8 +38,9 @@ export function readUrlState(): GalleryUrlState {
 
   const query = params.get('q') ?? '';
   const folder = params.get('folder') ?? '';
+  const format = (params.get('format') ?? '').toUpperCase();
 
-  return { page, pageSize, query, sort, folder };
+  return { page, pageSize, query, sort, folder, format };
 }
 
 export function writeUrlState(state: GalleryUrlState, replace = false): void {
@@ -50,6 +52,7 @@ export function writeUrlState(state: GalleryUrlState, replace = false): void {
   if (state.sort !== DEFAULT_SORT) params.set('sort', state.sort);
   if (state.query.trim()) params.set('q', state.query.trim());
   if (state.folder) params.set('folder', state.folder);
+  if (state.format) params.set('format', state.format);
 
   const search = params.toString();
   const nextUrl = `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`;

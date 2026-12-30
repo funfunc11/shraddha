@@ -12,6 +12,10 @@ interface ToolbarProps {
   folders: string[];
   folder: string;
   onFolderChange: (value: string) => void;
+  formats: string[];
+  formatCounts: Record<string, number>;
+  format: string;
+  onFormatChange: (value: string) => void;
   filteredCount: number;
   totalCount: number;
 }
@@ -26,10 +30,14 @@ export function Toolbar({
   folders,
   folder,
   onFolderChange,
+  formats,
+  formatCounts,
+  format,
+  onFormatChange,
   filteredCount,
   totalCount,
 }: ToolbarProps) {
-  const isFiltered = query.trim().length > 0 || folder !== '';
+  const isFiltered = query.trim().length > 0 || folder !== '' || format !== '';
 
   return (
     <section className="toolbar" aria-label="Gallery controls">
@@ -109,6 +117,38 @@ export function Toolbar({
           </select>
         </label>
       </div>
+
+      {formats.length > 1 && (
+        <div className="format-pills" role="group" aria-label="Filter by format">
+          <button
+            type="button"
+            className={`format-pill${format === '' ? ' is-active' : ''}`}
+            aria-pressed={format === ''}
+            onClick={() => onFormatChange('')}
+          >
+            <span>All</span>
+            <span className="format-pill-count tabular">{totalCount}</span>
+          </button>
+          {formats.map((fmt) => {
+            const active = format === fmt;
+            const isGif = fmt === 'GIF';
+            return (
+              <button
+                key={fmt}
+                type="button"
+                className={`format-pill${active ? ' is-active' : ''}${isGif ? ' format-pill-gif' : ''}`}
+                aria-pressed={active}
+                onClick={() => onFormatChange(active ? '' : fmt)}
+              >
+                <span>{fmt}</span>
+                <span className="format-pill-count tabular">
+                  {formatCounts[fmt] ?? 0}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {isFiltered && (
         <div className="filter-status" aria-live="polite">

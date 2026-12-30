@@ -12,6 +12,7 @@ export interface ScannedImage {
   width: number | null;
   height: number | null;
   modifiedAt: string;
+  animated?: boolean;
 }
 
 export interface ImageManifest {
@@ -199,6 +200,73 @@ function readImageDimensions(
   return { width: null, height: null };
 }
 
+/**
+ * Lightweight GIF block walker to detect whether a GIF has more than one frame.
+ * Stops as soon as a second image descriptor (0x2C) is found.
+ */
+function isAnimatedGif(filePath: string): boolean {
+  try {
+    const data = fs.readFileSync(filePath);
+    if (data.length < 14) return false;
+    const header = data.toString('ascii', 0, 6);
+    if (header !== 'GIF87a' && header !== 'GIF89a') return false;
+
+    let offset = 6;
+    const packed = data[offset + 4];
+    offset += 7; // Logical Screen Descriptor
+    if (packed & 0x80) {
+      offset += 3 * (1 << ((packed & 0x07) + 1)); // Global Color Table
+    }
+
+    let frames = 0;
+    const skipSubBlocks = () => {
+      while (offset < data.length) {
+        const blockSize = data[offset];
+        offset += 1;
+        if (blockSize === 0) return;
+        offset += blockSize;
+      }
+    };
+
+    while (offset < data.length) {
+      const introducer = data[offset];
+      offset += 1;
+
+      if (introducer === 0x3b) {
+        // Trailer
+        break;
+      }
+      if (introducer === 0x21) {
+        // Extension block
+        if (offset >= data.length) break;
+        offset += 1; // Extension label
+        skipSubBlocks();
+        continue;
+      }
+      if (introducer === 0x2c) {
+        // Image Descriptor
+        frames += 1;
+        if (frames >= 2) return true;
+        if (offset + 9 > data.length) break;
+        const localPacked = data[offset + 8];
+        offset += 9;
+        if (localPacked & 0x80) {
+          offset += 3 * (1 << ((localPacked & 0x07) + 1)); // Local Color Table
+        }
+        if (offset >= data.length) break;
+        offset += 1; // LZW minimum code size
+        skipSubBlocks();
+        continue;
+      }
+      // Unknown/corrupt byte; stop gracefully
+      break;
+    }
+  } catch {
+    // Gracefully fall back if file cannot be read
+  }
+  return false;
+}
+
 function walkImages(rootDir: string, currentDir: string, results: ScannedImage[]): void {
   if (!fs.existsSync(currentDir)) return;
 
@@ -224,6 +292,7 @@ function walkImages(rootDir: string, currentDir: string, results: ScannedImage[]
       .join('/');
     const folder = path.dirname(relativePath).replace(/\\/g, '/');
     const { width, height } = readImageDimensions(fullPath, ext);
+    const animated = ext === '.gif' ? isAnimatedGif(fullPath) : undefined;
 
     results.push({
       id: relativePath,
@@ -235,6 +304,7 @@ function walkImages(rootDir: string, currentDir: string, results: ScannedImage[]
       width,
       height,
       modifiedAt: stats.mtime.toISOString(),
+      ...(animated !== undefined ? { animated } : {}),
     });
   }
 }

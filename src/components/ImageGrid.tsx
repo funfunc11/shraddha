@@ -28,6 +28,7 @@ function ImageCard({ image, priority, onOpen, onDimensions }: ImageCardProps) {
     image.srcUrl ??
     buildImageUrl(image.relativePath, `${image.size}-${image.modifiedAt}`);
   const resolution = formatResolution(image.width, image.height);
+  const isGif = image.format.toUpperCase() === 'GIF';
 
   return (
     <article className="image-card">
@@ -35,7 +36,7 @@ function ImageCard({ image, priority, onOpen, onDimensions }: ImageCardProps) {
         type="button"
         className="image-card-trigger"
         onClick={() => onOpen(image)}
-        aria-label={`Maximize ${image.name} (${resolution}, ${formatBytes(image.size)})`}
+        aria-label={`Maximize ${image.name} (${resolution}, ${formatBytes(image.size)}${isGif && image.animated ? ', animated GIF' : ''})`}
       >
         <div className="image-frame">
           {!loaded && !failed && (
@@ -73,6 +74,16 @@ function ImageCard({ image, priority, onOpen, onDimensions }: ImageCardProps) {
             />
           )}
 
+          {isGif && (
+            <span
+              className="gif-corner-badge"
+              aria-hidden="true"
+              title={image.animated ? 'Animated GIF' : 'GIF image'}
+            >
+              {image.animated ? 'GIF · ANIM' : 'GIF'}
+            </span>
+          )}
+
           <div className="image-hover-overlay" aria-hidden="true">
             <span className="expand-pill">
               <Maximize2 size={14} />
@@ -86,12 +97,20 @@ function ImageCard({ image, priority, onOpen, onDimensions }: ImageCardProps) {
             <span className="image-name" title={image.relativePath}>
               {image.name}
             </span>
-            <span className="format-badge">{image.format}</span>
+            <span className={`format-badge${isGif ? ' format-badge-gif' : ''}`}>
+              {image.format}
+            </span>
           </div>
           <div className="image-card-sub">
             <span className="tabular">{resolution}</span>
             <span aria-hidden="true">·</span>
             <span className="tabular">{formatBytes(image.size)}</span>
+            {isGif && image.animated && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>Animated</span>
+              </>
+            )}
           </div>
         </div>
       </button>

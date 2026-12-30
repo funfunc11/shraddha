@@ -9,6 +9,7 @@ export interface ImageItem {
   height: number | null;
   modifiedAt: string;
   srcUrl?: string;
+  animated?: boolean;
 }
 
 export interface ImageManifest {

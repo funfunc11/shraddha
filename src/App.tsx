@@ -39,6 +39,7 @@ export default function App() {
   const [query, setQuery] = useState(initialUrl.query);
   const [sort, setSort] = useState<SortOption>(initialUrl.sort);
   const [folder, setFolder] = useState(initialUrl.folder);
+  const [format, setFormat] = useState(initialUrl.format);
 
   const [activeImageId, setActiveImageId] = useState<string | null>(null);
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
@@ -105,6 +106,7 @@ export default function App() {
       setQuery(next.query);
       setSort(next.sort);
       setFolder(next.folder);
+      setFormat(next.format);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -118,6 +120,17 @@ export default function App() {
     return Array.from(unique).sort((a, b) => naturalCollator.compare(a, b));
   }, [images]);
 
+  const { formats, formatCounts } = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const img of images) {
+      if (!img.format) continue;
+      const fmt = img.format.toUpperCase();
+      counts[fmt] = (counts[fmt] ?? 0) + 1;
+    }
+    const list = Object.keys(counts).sort((a, b) => naturalCollator.compare(a, b));
+    return { formats: list, formatCounts: counts };
+  }, [images]);
+
   const totalBytes = useMemo(
     () => images.reduce((sum, img) => sum + img.size, 0),
     [images],
@@ -129,6 +142,7 @@ export default function App() {
     const filtered = images.filter((img) => {
       if (folder === '__root__' && img.folder !== '') return false;
       if (folder && folder !== '__root__' && img.folder !== folder) return false;
+      if (format && img.format.toUpperCase() !== format) return false;
       if (needle && !img.relativePath.toLowerCase().includes(needle)) return false;
       return true;
     });
@@ -154,7 +168,7 @@ export default function App() {
     });
 
     return sorted;
-  }, [images, query, sort, folder]);
+  }, [images, query, sort, folder, format]);
 
   const totalPages = Math.max(1, Math.ceil(filteredImages.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -168,8 +182,8 @@ export default function App() {
   // Keep URL query parameters in sync (uses replace for search typing, push for page changes)
   useEffect(() => {
     if (loading) return;
-    writeUrlState({ page: safePage, pageSize, query, sort, folder }, true);
-  }, [loading, safePage, pageSize, query, sort, folder]);
+    writeUrlState({ page: safePage, pageSize, query, sort, folder, format }, true);
+  }, [loading, safePage, pageSize, query, sort, folder, format]);
 
   const paginatedImages = useMemo(() => {
     const start = (safePage - 1) * pageSize;
@@ -185,10 +199,10 @@ export default function App() {
     (nextPage: number) => {
       const clamped = Math.max(1, Math.min(totalPages, nextPage));
       setPage(clamped);
-      writeUrlState({ page: clamped, pageSize, query, sort, folder }, false);
+      writeUrlState({ page: clamped, pageSize, query, sort, folder, format }, false);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    [totalPages, pageSize, query, sort, folder],
+    [totalPages, pageSize, query, sort, folder, format],
   );
 
   const handleQueryChange = useCallback((value: string) => {
@@ -211,9 +225,15 @@ export default function App() {
     setPage(1);
   }, []);
 
+  const handleFormatChange = useCallback((value: string) => {
+    setFormat(value);
+    setPage(1);
+  }, []);
+
   const handleResetFilters = useCallback(() => {
     setQuery('');
     setFolder('');
+    setFormat('');
     setSort(DEFAULT_SORT);
     setPageSize(DEFAULT_PAGE_SIZE);
     setPage(1);
@@ -223,6 +243,7 @@ export default function App() {
   const handleClearFilters = useCallback(() => {
     setQuery('');
     setFolder('');
+    setFormat('');
     setPage(1);
   }, []);
 
@@ -286,6 +307,10 @@ export default function App() {
               folders={folders}
               folder={folder}
               onFolderChange={handleFolderChange}
+              formats={formats}
+              formatCounts={formatCounts}
+              format={format}
+              onFormatChange={handleFormatChange}
               filteredCount={filteredImages.length}
               totalCount={images.length}
             />
