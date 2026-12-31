@@ -12,7 +12,7 @@ export function EmptyState({ mode, onClearFilters }: EmptyStateProps) {
         <span className="empty-icon" aria-hidden="true">
           <SearchX size={28} strokeWidth={1.6} />
         </span>
-        <h2>No matching images</h2>
+        <h2>No matching media</h2>
         <p>Try a different filename search or clear the active filters.</p>
         {onClearFilters && (
           <button type="button" className="btn-secondary" onClick={onClearFilters}>
@@ -28,10 +28,11 @@ export function EmptyState({ mode, onClearFilters }: EmptyStateProps) {
       <span className="empty-icon" aria-hidden="true">
         <FolderOpen size={28} strokeWidth={1.6} />
       </span>
-      <h2>No images found</h2>
+      <h2>No media found</h2>
       <p>
-        Add your image files (PNG, JPG, WebP, AVIF, GIF, SVG, BMP, TIFF) to the{' '}
-        <code>images/</code> folder at the project root and rebuild or refresh.
+        Add your image or video files (PNG, JPG, WebP, AVIF, GIF, SVG, BMP, TIFF,
+        MP4, WebM, MOV, OGV, MKV, AVI) to the <code>images/</code> folder at the
+        project root and rebuild or refresh.
       </p>
     </div>
   );

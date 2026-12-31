@@ -1,4 +1,4 @@
-import type { SortOption } from '../types';
+import type { MediaTypeFilter, SortOption } from '../types';
 
 export const PAGE_SIZE_OPTIONS = [12, 24, 48, 96] as const;
 export const DEFAULT_PAGE_SIZE = 12;
@@ -11,7 +11,10 @@ const VALID_SORTS = new Set<SortOption>([
   'size-asc',
   'date-desc',
   'date-asc',
+  'resolution-desc',
 ]);
+
+const VALID_TYPES = new Set<MediaTypeFilter>(['all', 'image', 'video']);
 
 export interface GalleryUrlState {
   page: number;
@@ -20,6 +23,9 @@ export interface GalleryUrlState {
   sort: SortOption;
   folder: string;
   format: string;
+  mediaType: MediaTypeFilter;
+  favoritesOnly: boolean;
+  item: string;
 }
 
 export function readUrlState(): GalleryUrlState {
@@ -36,11 +42,16 @@ export function readUrlState(): GalleryUrlState {
   const rawSort = params.get('sort') as SortOption | null;
   const sort = rawSort && VALID_SORTS.has(rawSort) ? rawSort : DEFAULT_SORT;
 
+  const rawType = (params.get('type') ?? 'all').toLowerCase() as MediaTypeFilter;
+  const mediaType = VALID_TYPES.has(rawType) ? rawType : 'all';
+
   const query = params.get('q') ?? '';
   const folder = params.get('folder') ?? '';
   const format = (params.get('format') ?? '').toUpperCase();
+  const favoritesOnly = params.get('fav') === '1';
+  const item = params.get('item') ?? '';
 
-  return { page, pageSize, query, sort, folder, format };
+  return { page, pageSize, query, sort, folder, format, mediaType, favoritesOnly, item };
 }
 
 export function writeUrlState(state: GalleryUrlState, replace = false): void {
@@ -53,6 +64,9 @@ export function writeUrlState(state: GalleryUrlState, replace = false): void {
   if (state.query.trim()) params.set('q', state.query.trim());
   if (state.folder) params.set('folder', state.folder);
   if (state.format) params.set('format', state.format);
+  if (state.mediaType !== 'all') params.set('type', state.mediaType);
+  if (state.favoritesOnly) params.set('fav', '1');
+  if (state.item) params.set('item', state.item);
 
   const search = params.toString();
   const nextUrl = `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`;

@@ -15,6 +15,17 @@ const IMAGE_EXTENSIONS = new Set([
   'tiff',
 ]);
 
+const VIDEO_EXTENSIONS = new Set([
+  'mp4',
+  'm4v',
+  'webm',
+  'mov',
+  'ogv',
+  'ogg',
+  'mkv',
+  'avi',
+]);
+
 interface GitHubContentEntry {
   name: string;
   path: string;
@@ -83,7 +94,8 @@ async function fetchFolderRecursive(
 
     const dotIdx = entry.name.lastIndexOf('.');
     const ext = dotIdx > 0 ? entry.name.slice(dotIdx + 1).toLowerCase() : '';
-    if (!IMAGE_EXTENSIONS.has(ext)) continue;
+    const isVideo = VIDEO_EXTENSIONS.has(ext);
+    if (!IMAGE_EXTENSIONS.has(ext) && !isVideo) continue;
 
     const relativePath = entry.path.replace(/^images\/?/i, '');
     const slashIdx = relativePath.lastIndexOf('/');
@@ -95,6 +107,7 @@ async function fetchFolderRecursive(
       relativePath,
       folder,
       format: ext.toUpperCase(),
+      mediaType: isVideo ? 'video' : 'image',
       size: entry.size,
       width: null,
       height: null,

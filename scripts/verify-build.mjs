@@ -82,7 +82,7 @@ for (const item of manifest.images) {
 
 const mb = (totalBytes / (1024 * 1024)).toFixed(2);
 console.log(
-  `[verify-build] OK — ${verifiedCount} image(s) (${mb} MB) verified byte-for-byte.`,
+  `[verify-build] OK — ${verifiedCount} media file(s) (${mb} MB) verified byte-for-byte.`,
 );
 console.log(
   '[verify-build] OK — dist/index.html (relative paths), dist/images-manifest.json, and dist/.nojekyll present.',

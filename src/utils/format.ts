@@ -1,3 +1,26 @@
+import type { ImageItem } from '../types';
+
+const VIDEO_FORMATS = new Set([
+  'MP4',
+  'M4V',
+  'WEBM',
+  'MOV',
+  'OGV',
+  'OGG',
+  'MKV',
+  'AVI',
+]);
+
+export function isVideoFormat(format: string): boolean {
+  return VIDEO_FORMATS.has(format.toUpperCase());
+}
+
+export function isVideoItem(item: Pick<ImageItem, 'mediaType' | 'format'>): boolean {
+  if (item.mediaType === 'video') return true;
+  if (item.mediaType === 'image') return false;
+  return isVideoFormat(item.format);
+}
+
 export function buildImageUrl(relativePath: string, version?: string): string {
   const encoded = relativePath
     .split('/')
@@ -6,6 +29,20 @@ export function buildImageUrl(relativePath: string, version?: string): string {
   return version
     ? `./images/${encoded}?v=${encodeURIComponent(version)}`
     : `./images/${encoded}`;
+}
+
+export function formatDuration(seconds: number | null | undefined): string | null {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds < 0) {
+    return null;
+  }
+  const total = Math.floor(seconds);
+  const hrs = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
 export function formatBytes(bytes: number): string {
@@ -38,12 +75,43 @@ export function formatMegapixels(
   return `${mp >= 10 ? mp.toFixed(1) : mp.toFixed(2)} MP`;
 }
 
+export function formatAspectRatio(
+  width: number | null,
+  height: number | null,
+): string | null {
+  if (!width || !height || width <= 0 || height <= 0) return null;
+  const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+  const divisor = gcd(Math.round(width), Math.round(height));
+  const rw = Math.round(width) / divisor;
+  const rh = Math.round(height) / divisor;
+  // Simplify awkward ratios like 1921:1080 into decimal form
+  if (rw > 32 || rh > 32) {
+    const ratio = width / height;
+    return `${ratio >= 1 ? ratio.toFixed(2) : `1:${(1 / ratio).toFixed(2)}`}${ratio >= 1 ? ':1' : ''}`;
+  }
+  return `${rw}:${rh}`;
+}
+
 export function formatDate(isoString: string): string {
   try {
     return new Intl.DateTimeFormat(undefined, {
       year: 'numeric',
       month: 'short',
       day: 'numeric',
+    }).format(new Date(isoString));
+  } catch {
+    return '';
+  }
+}
+
+export function formatDateTime(isoString: string): string {
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
     }).format(new Date(isoString));
   } catch {
     return '';

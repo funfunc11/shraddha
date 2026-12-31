@@ -8,9 +8,11 @@ export interface ScannedImage {
   relativePath: string;
   folder: string;
   format: string;
+  mediaType?: 'image' | 'video';
   size: number;
   width: number | null;
   height: number | null;
+  duration?: number | null;
   modifiedAt: string;
   animated?: boolean;
 }
@@ -37,6 +39,17 @@ const IMAGE_EXTENSIONS = new Set([
   '.tiff',
 ]);
 
+const VIDEO_EXTENSIONS = new Set([
+  '.mp4',
+  '.m4v',
+  '.webm',
+  '.mov',
+  '.ogv',
+  '.ogg',
+  '.mkv',
+  '.avi',
+]);
+
 const MIME_TYPES: Record<string, string> = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
@@ -50,6 +63,14 @@ const MIME_TYPES: Record<string, string> = {
   '.ico': 'image/x-icon',
   '.tif': 'image/tiff',
   '.tiff': 'image/tiff',
+  '.mp4': 'video/mp4',
+  '.m4v': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
+  '.ogv': 'video/ogg',
+  '.ogg': 'video/ogg',
+  '.mkv': 'video/x-matroska',
+  '.avi': 'video/x-msvideo',
 };
 
 const naturalCollator = new Intl.Collator(undefined, {
@@ -283,7 +304,8 @@ function walkImages(rootDir: string, currentDir: string, results: ScannedImage[]
     if (!entry.isFile()) continue;
 
     const ext = path.extname(entry.name).toLowerCase();
-    if (!IMAGE_EXTENSIONS.has(ext)) continue;
+    const isVideo = VIDEO_EXTENSIONS.has(ext);
+    if (!IMAGE_EXTENSIONS.has(ext) && !isVideo) continue;
 
     const stats = fs.statSync(fullPath);
     const relativePath = path
@@ -291,8 +313,10 @@ function walkImages(rootDir: string, currentDir: string, results: ScannedImage[]
       .split(path.sep)
       .join('/');
     const folder = path.dirname(relativePath).replace(/\\/g, '/');
-    const { width, height } = readImageDimensions(fullPath, ext);
-    const animated = ext === '.gif' ? isAnimatedGif(fullPath) : undefined;
+    const { width, height } = isVideo
+      ? { width: null, height: null }
+      : readImageDimensions(fullPath, ext);
+    const animated = !isVideo && ext === '.gif' ? isAnimatedGif(fullPath) : undefined;
 
     results.push({
       id: relativePath,
@@ -300,6 +324,7 @@ function walkImages(rootDir: string, currentDir: string, results: ScannedImage[]
       relativePath,
       folder: folder === '.' ? '' : folder,
       format: ext.replace(/^\./, '').toUpperCase(),
+      mediaType: isVideo ? 'video' : 'image',
       size: stats.size,
       width,
       height,
@@ -400,18 +425,68 @@ export function imageGalleryPlugin(folderName = 'images'): Plugin {
           }
 
           if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+            const stat = fs.statSync(filePath);
+            const totalSize = stat.size;
             const ext = path.extname(filePath).toLowerCase();
             res.setHeader(
               'Content-Type',
               MIME_TYPES[ext] ?? 'application/octet-stream',
             );
             res.setHeader('Cache-Control', 'no-cache');
+            res.setHeader('Accept-Ranges', 'bytes');
+
+            const rangeHeader = req.headers.range;
+            if (rangeHeader) {
+              const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+              if (!match) {
+                res.statusCode = 416;
+                res.setHeader('Content-Range', `bytes */${totalSize}`);
+                res.end();
+                return;
+              }
+
+              const startStr = match[1];
+              const endStr = match[2];
+              let start: number;
+              let end: number;
+
+              if (startStr === '' && endStr !== '') {
+                const suffixLength = Number.parseInt(endStr, 10);
+                start = Math.max(0, totalSize - suffixLength);
+                end = totalSize - 1;
+              } else {
+                start = startStr ? Number.parseInt(startStr, 10) : 0;
+                end = endStr ? Number.parseInt(endStr, 10) : totalSize - 1;
+              }
+
+              if (
+                Number.isNaN(start) ||
+                Number.isNaN(end) ||
+                start < 0 ||
+                end < start ||
+                start >= totalSize
+              ) {
+                res.statusCode = 416;
+                res.setHeader('Content-Range', `bytes */${totalSize}`);
+                res.end();
+                return;
+              }
+
+              end = Math.min(end, totalSize - 1);
+              res.statusCode = 206;
+              res.setHeader('Content-Range', `bytes ${start}-${end}/${totalSize}`);
+              res.setHeader('Content-Length', String(end - start + 1));
+              fs.createReadStream(filePath, { start, end }).pipe(res);
+              return;
+            }
+
+            res.setHeader('Content-Length', String(totalSize));
             fs.createReadStream(filePath).pipe(res);
             return;
           }
 
           res.statusCode = 404;
-          res.end('Image not found');
+          res.end('Media not found');
           return;
         }
 
