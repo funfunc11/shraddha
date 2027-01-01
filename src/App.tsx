@@ -577,6 +577,7 @@ export default function App() {
                   viewMode={viewMode}
                   favorites={favorites}
                   showFolderBadge={folders.length > 0 && folder === ''}
+                  paused={activeIndex >= 0}
                   onOpenImage={(img) => setActiveImageId(img.id)}
                   onToggleFavorite={handleToggleFavorite}
                   onImageLoadedDimensions={handleDimensionsDetected}
