@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, Folder, Maximize2, Play, Star } from 'lucide-react';
 import type { ImageItem, ViewMode } from '../types';
 import {
@@ -16,6 +16,7 @@ interface ImageGridProps {
   viewMode: ViewMode;
   favorites: Set<string>;
   showFolderBadge?: boolean;
+  paused?: boolean;
   onOpenImage: (image: ImageItem) => void;
   onToggleFavorite: (id: string) => void;
   onImageLoadedDimensions?: (
@@ -32,6 +33,10 @@ interface ImageCardProps {
   viewMode: ViewMode;
   isFavorite: boolean;
   showFolderBadge: boolean;
+  isFocusedVideo: boolean;
+  onRegisterVideo: (id: string, el: HTMLElement | null) => void;
+  onHoverChange: (id: string, hovering: boolean) => void;
+  onFocusChange: (id: string, focused: boolean) => void;
   onOpen: (image: ImageItem) => void;
   onToggleFavorite: (id: string) => void;
   onDimensions?: (
@@ -42,9 +47,47 @@ interface ImageCardProps {
   ) => void;
 }
 
-function prefersReducedMotion(): boolean {
+interface VisibleMetrics {
+  ratio: number;
+  visibleHeight: number;
+  centerDistance: number;
+}
+
+const INTERSECTION_THRESHOLDS = [0, 0.25, 0.5, 0.75, 1];
+const MIN_FOCUS_VISIBLE_RATIO = 0.45;
+const MIN_VIEWPORT_COVERAGE_RATIO = 0.6;
+
+function getReducedMotionPreference(): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) return false;
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function getVisibleMetrics(el: HTMLElement): VisibleMetrics | null {
+  const rect = el.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+
+  const vh = window.innerHeight || document.documentElement.clientHeight;
+  const vw = window.innerWidth || document.documentElement.clientWidth;
+  if (vh <= 0 || vw <= 0) return null;
+
+  const visTop = Math.max(rect.top, 0);
+  const visBottom = Math.min(rect.bottom, vh);
+  const visLeft = Math.max(rect.left, 0);
+  const visRight = Math.min(rect.right, vw);
+  const visibleHeight = Math.max(0, visBottom - visTop);
+  const visibleWidth = Math.max(0, visRight - visLeft);
+
+  if (visibleHeight <= 0 || visibleWidth <= 0) return null;
+
+  const ratio = (visibleWidth * visibleHeight) / (rect.width * rect.height);
+  const cardCenterX = rect.left + rect.width / 2;
+  const cardCenterY = rect.top + rect.height / 2;
+  const centerDistance = Math.hypot(
+    cardCenterX - vw / 2,
+    (cardCenterY - vh / 2) * 1.15,
+  );
+
+  return { ratio, visibleHeight, centerDistance };
 }
 
 function ImageCard({
@@ -53,6 +96,10 @@ function ImageCard({
   viewMode,
   isFavorite,
   showFolderBadge,
+  isFocusedVideo,
+  onRegisterVideo,
+  onHoverChange,
+  onFocusChange,
   onOpen,
   onToggleFavorite,
   onDimensions,
@@ -71,27 +118,59 @@ function ImageCard({
   const resolution = formatResolution(image.width, image.height);
   const durationLabel = isVideo ? formatDuration(image.duration) : null;
 
-  const startPreview = () => {
-    if (!isVideo || failed || prefersReducedMotion()) return;
+  const articleRefCallback = useCallback(
+    (el: HTMLElement | null) => {
+      if (isVideo) {
+        onRegisterVideo(image.id, el);
+      }
+    },
+    [isVideo, image.id, onRegisterVideo],
+  );
+
+  useEffect(() => {
+    if (!isVideo) return;
     const video = videoRef.current;
     if (!video) return;
+
+    if (!isFocusedVideo || failed) {
+      video.pause();
+      setIsPreviewing(false);
+      return;
+    }
+
+    let cancelled = false;
     const playPromise = video.play();
     if (playPromise) {
       playPromise
-        .then(() => setIsPreviewing(true))
-        .catch(() => setIsPreviewing(false));
+        .then(() => {
+          if (cancelled) {
+            video.pause();
+          } else {
+            setIsPreviewing(true);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setIsPreviewing(false);
+        });
     } else {
       setIsPreviewing(true);
     }
-  };
 
-  const stopPreview = () => {
-    if (!isVideo) return;
-    const video = videoRef.current;
-    setIsPreviewing(false);
-    if (!video) return;
-    video.pause();
-  };
+    return () => {
+      cancelled = true;
+    };
+  }, [isVideo, isFocusedVideo, failed]);
+
+  const handleMouseEnter = isVideo ? () => onHoverChange(image.id, true) : undefined;
+  const handleMouseLeave = isVideo ? () => onHoverChange(image.id, false) : undefined;
+  const handleFocus = isVideo ? () => onFocusChange(image.id, true) : undefined;
+  const handleBlur = isVideo
+    ? (e: React.FocusEvent<HTMLElement>) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          onFocusChange(image.id, false);
+        }
+      }
+    : undefined;
 
   const ariaExtra = isVideo
     ? `, video${durationLabel ? ` ${durationLabel}` : ''}`
@@ -134,7 +213,12 @@ function ImageCard({
         }
       }}
       onLoadedData={() => setLoaded(true)}
-      onError={() => setFailed(true)}
+      onPlay={() => setIsPreviewing(true)}
+      onPause={() => setIsPreviewing(false)}
+      onError={() => {
+        setIsPreviewing(false);
+        setFailed(true);
+      }}
     />
   ) : (
     <img
@@ -165,22 +249,23 @@ function ImageCard({
   if (viewMode === 'list') {
     return (
       <article
-        className={`list-row${isVideo ? ' is-video' : ''}${isFavorite ? ' is-favorite' : ''}`}
-        onMouseEnter={startPreview}
-        onMouseLeave={stopPreview}
+        ref={isVideo ? articleRefCallback : undefined}
+        className={`list-row${isVideo ? ' is-video' : ''}${isPreviewing ? ' is-previewing' : ''}${isFavorite ? ' is-favorite' : ''}`}
+        onMouseEnter={handleMouseEnter}
+        onMouseLeave={handleMouseLeave}
+        onFocus={handleFocus}
+        onBlur={handleBlur}
       >
         <button
           type="button"
           className="list-row-trigger"
           onClick={() => onOpen(image)}
-          onFocus={startPreview}
-          onBlur={stopPreview}
           aria-label={`Open ${image.name} (${resolution}, ${formatBytes(image.size)}${ariaExtra})`}
         >
           <div className="list-thumb-frame">
             {!loaded && !failed && <div className="image-skeleton" aria-hidden="true" />}
             {mediaEl}
-            {isVideo && !failed && (
+            {isVideo && !failed && !isPreviewing && (
               <span className="list-play-dot" aria-hidden="true">
                 <Play size={11} fill="currentColor" strokeWidth={0} />
               </span>
@@ -246,9 +331,12 @@ function ImageCard({
 
   return (
     <article
-      className={`image-card${isVideo ? ' is-video' : ''}${isFavorite ? ' is-favorite' : ''}`}
-      onMouseEnter={startPreview}
-      onMouseLeave={stopPreview}
+      ref={isVideo ? articleRefCallback : undefined}
+      className={`image-card${isVideo ? ' is-video' : ''}${isPreviewing ? ' is-previewing' : ''}${isFavorite ? ' is-favorite' : ''}`}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
+      onFocus={handleFocus}
+      onBlur={handleBlur}
     >
       <div className="card-quick-actions">
         <button
@@ -278,8 +366,6 @@ function ImageCard({
         type="button"
         className="image-card-trigger"
         onClick={() => onOpen(image)}
-        onFocus={startPreview}
-        onBlur={stopPreview}
         aria-label={`Maximize ${image.name} (${resolution}, ${formatBytes(image.size)}${ariaExtra})`}
       >
         <div className="image-frame">
@@ -371,10 +457,214 @@ export function ImageGrid({
   viewMode,
   favorites,
   showFolderBadge = false,
+  paused = false,
   onOpenImage,
   onToggleFavorite,
   onImageLoadedDimensions,
 }: ImageGridProps) {
+  const [activeVideoId, setActiveVideoId] = useState<string | null>(null);
+  const [pageHidden, setPageHidden] = useState(
+    () => typeof document !== 'undefined' && document.visibilityState === 'hidden',
+  );
+  const [reducedMotion, setReducedMotion] = useState(getReducedMotionPreference);
+
+  const videoElementsRef = useRef<Map<string, HTMLElement>>(new Map());
+  const elementToIdRef = useRef<WeakMap<Element, string>>(new WeakMap());
+  const visibleVideoIdsRef = useRef<Set<string>>(new Set());
+  const observerRef = useRef<IntersectionObserver | null>(null);
+  const hoveredIdRef = useRef<string | null>(null);
+  const focusedIdRef = useRef<string | null>(null);
+  const rafRef = useRef<number | null>(null);
+
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  const pageHiddenRef = useRef(pageHidden);
+  pageHiddenRef.current = pageHidden;
+  const reducedMotionRef = useRef(reducedMotion);
+  reducedMotionRef.current = reducedMotion;
+
+  const evaluateActiveVideo = useCallback(() => {
+    if (pausedRef.current || pageHiddenRef.current || reducedMotionRef.current) {
+      setActiveVideoId(null);
+      return;
+    }
+
+    const elements = videoElementsRef.current;
+    if (elements.size === 0) {
+      setActiveVideoId(null);
+      return;
+    }
+
+    const hoveredId = hoveredIdRef.current;
+    if (hoveredId) {
+      const hoveredEl = elements.get(hoveredId);
+      if (hoveredEl && getVisibleMetrics(hoveredEl)) {
+        setActiveVideoId(hoveredId);
+        return;
+      }
+    }
+
+    const focusedId = focusedIdRef.current;
+    if (focusedId) {
+      const focusedEl = elements.get(focusedId);
+      if (focusedEl && getVisibleMetrics(focusedEl)) {
+        setActiveVideoId(focusedId);
+        return;
+      }
+    }
+
+    const vh = window.innerHeight || document.documentElement.clientHeight;
+    const candidates = observerRef.current
+      ? visibleVideoIdsRef.current
+      : new Set(elements.keys());
+
+    let bestId: string | null = null;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    let bestRatio = -1;
+
+    for (const id of candidates) {
+      const el = elements.get(id);
+      if (!el) continue;
+      const metrics = getVisibleMetrics(el);
+      if (!metrics) continue;
+
+      const coversViewport = metrics.visibleHeight >= vh * MIN_VIEWPORT_COVERAGE_RATIO;
+      if (metrics.ratio < MIN_FOCUS_VISIBLE_RATIO && !coversViewport) continue;
+
+      if (
+        metrics.centerDistance < bestDistance - 1 ||
+        (Math.abs(metrics.centerDistance - bestDistance) <= 1 && metrics.ratio > bestRatio)
+      ) {
+        bestId = id;
+        bestDistance = metrics.centerDistance;
+        bestRatio = metrics.ratio;
+      }
+    }
+
+    setActiveVideoId(bestId);
+  }, []);
+
+  const scheduleEvaluate = useCallback(() => {
+    if (rafRef.current !== null) return;
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = null;
+      evaluateActiveVideo();
+    });
+  }, [evaluateActiveVideo]);
+
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      setPageHidden(document.visibilityState === 'hidden');
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mql = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
+    setReducedMotion(mql.matches);
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+  }, []);
+
+  useEffect(() => {
+    if (typeof IntersectionObserver !== 'undefined') {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            const id = elementToIdRef.current.get(entry.target);
+            if (!id) continue;
+            if (entry.isIntersecting) {
+              visibleVideoIdsRef.current.add(id);
+            } else {
+              visibleVideoIdsRef.current.delete(id);
+            }
+          }
+          scheduleEvaluate();
+        },
+        { threshold: INTERSECTION_THRESHOLDS },
+      );
+      observerRef.current = observer;
+
+      for (const el of videoElementsRef.current.values()) {
+        observer.observe(el);
+      }
+    }
+
+    window.addEventListener('scroll', scheduleEvaluate, { passive: true });
+    window.addEventListener('resize', scheduleEvaluate, { passive: true });
+    scheduleEvaluate();
+
+    return () => {
+      if (observerRef.current) {
+        observerRef.current.disconnect();
+        observerRef.current = null;
+      }
+      visibleVideoIdsRef.current.clear();
+      window.removeEventListener('scroll', scheduleEvaluate);
+      window.removeEventListener('resize', scheduleEvaluate);
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, [scheduleEvaluate]);
+
+  useEffect(() => {
+    evaluateActiveVideo();
+  }, [paused, pageHidden, reducedMotion, images, viewMode, evaluateActiveVideo]);
+
+  const handleRegisterVideo = useCallback(
+    (id: string, el: HTMLElement | null) => {
+      const prev = videoElementsRef.current.get(id);
+      if (prev === el) return;
+
+      if (prev) {
+        observerRef.current?.unobserve(prev);
+        visibleVideoIdsRef.current.delete(id);
+        videoElementsRef.current.delete(id);
+      }
+
+      if (el) {
+        videoElementsRef.current.set(id, el);
+        elementToIdRef.current.set(el, id);
+        observerRef.current?.observe(el);
+      } else {
+        if (hoveredIdRef.current === id) hoveredIdRef.current = null;
+        if (focusedIdRef.current === id) focusedIdRef.current = null;
+      }
+
+      scheduleEvaluate();
+    },
+    [scheduleEvaluate],
+  );
+
+  const handleHoverChange = useCallback(
+    (id: string, hovering: boolean) => {
+      if (hovering) {
+        hoveredIdRef.current = id;
+      } else if (hoveredIdRef.current === id) {
+        hoveredIdRef.current = null;
+      }
+      evaluateActiveVideo();
+    },
+    [evaluateActiveVideo],
+  );
+
+  const handleFocusChange = useCallback(
+    (id: string, focused: boolean) => {
+      if (focused) {
+        focusedIdRef.current = id;
+      } else if (focusedIdRef.current === id) {
+        focusedIdRef.current = null;
+      }
+      evaluateActiveVideo();
+    },
+    [evaluateActiveVideo],
+  );
+
   return (
     <section
       className={viewMode === 'list' ? 'media-list' : `image-grid view-${viewMode}`}
@@ -388,6 +678,10 @@ export function ImageGrid({
           viewMode={viewMode}
           isFavorite={favorites.has(image.id)}
           showFolderBadge={showFolderBadge}
+          isFocusedVideo={!paused && !pageHidden && !reducedMotion && activeVideoId === image.id}
+          onRegisterVideo={handleRegisterVideo}
+          onHoverChange={handleHoverChange}
+          onFocusChange={handleFocusChange}
           onOpen={onOpenImage}
           onToggleFavorite={onToggleFavorite}
           onDimensions={onImageLoadedDimensions}
